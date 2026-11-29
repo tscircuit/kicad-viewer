@@ -12,6 +12,8 @@ import { MdSubdirectoryArrowRight } from "react-icons/md";
 import { FaTimes } from "react-icons/fa";
 import { PCBViewer } from "@tscircuit/pcb-viewer";
 import { convertKicadModToCircuitJson } from "./convertKicadModToCircuitJson";
+import { decodeKicadHash } from "./decodeKicadHash";
+import { parseKicadFilePath } from "./parseKicadFilePath";
 
 function App() {
   // Use /api for localhost and Vercel deployments (which proxy to the external API)
@@ -103,12 +105,22 @@ function App() {
   };
 
   useEffect(() => {
-    const hash = window.location.hash.substring(1);
+    const hash = decodeKicadHash(window.location.hash);
     if (hash) {
       handleFileSelect(hash);
     } else {
       handleViewRandom();
     }
+    const controller = new AbortController();
+    window.addEventListener(
+      "hashchange",
+      () => {
+        const nextHash = decodeKicadHash(window.location.hash);
+        if (nextHash) setSelectedFile(nextHash);
+      },
+      { signal: controller.signal }
+    );
+    return () => controller.abort();
   }, [kicadFiles]);
 
   const filteredData = kicadFiles?.filter((filePath: string) =>
@@ -118,11 +130,11 @@ function App() {
   const dirStructure: { [key: string]: string[] } = {};
 
   filteredData?.forEach((filePath: string) => {
-    const [dir, file] = filePath.split("/");
-    if (!dirStructure[dir]) {
-      dirStructure[dir] = [];
+    const { directory, fileName } = parseKicadFilePath(filePath);
+    if (!dirStructure[directory]) {
+      dirStructure[directory] = [];
     }
-    dirStructure[dir].push(file);
+    dirStructure[directory].push(fileName);
   });
 
   if (error) return <div>Error: {(error as Error).message}</div>;
@@ -236,7 +248,11 @@ function App() {
                       <li
                         key={file}
                         className="whitespace-nowrap"
-                        onClick={() => handleFileSelect(`${dir}/${file}`)}
+                        onClick={() =>
+                          handleFileSelect(
+                            dir ? `${dir}/${file}` : file
+                          )
+                        }
                       >
                         {file.replace(".kicad_mod", "")}
                       </li>
@@ -249,7 +265,7 @@ function App() {
           {/* XXX entries hidden */}
           {searchTerm && (
             <div className="text-xs text-gray-600 mt-4 text-center">
-              {kicadFiles?.length - filteredData?.length} entries filtered out
+              {(kicadFiles?.length ?? 0) - (filteredData?.length ?? 0)} entries filtered out
             </div>
           )}
         </aside>
@@ -261,14 +277,14 @@ function App() {
                   className="opacity-70 cursor-pointer"
                   onClick={() => {
                     // select the directory in the sidebar
-                    toggleDir(selectedFile.split("/")[0]);
+                    toggleDir(parseKicadFilePath(selectedFile).directory);
                   }}
                 >
-                  {selectedFile.split("/")[0]}
+                  {parseKicadFilePath(selectedFile).directory}
                 </div>
                 <div className="flex items-center ml-2">
                   <MdSubdirectoryArrowRight />
-                  {selectedFile.split("/")[1]}
+                  {parseKicadFilePath(selectedFile).fileName}
                   <a
                     className="font-normal text-blue-600 ml-2"
                     href={`https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/master/${selectedFile}?ref_type=heads`}
